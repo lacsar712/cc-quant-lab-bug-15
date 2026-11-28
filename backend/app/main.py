@@ -355,7 +355,21 @@ async def api_pnl_settle():
         return gate
     body = await request.get_json(force=True, silent=True) or {}
     with get_db() as conn:
-        row = pnl_svc.generate_daily_settlement(conn, body.get("trade_day"))
+        row = pnl_svc.generate_daily_settlement(
+            conn, body.get("trade_day"), body.get("note")
+        )
+    return jsonify(row)
+
+
+@app.get("/api/pnl/daily/<trade_day>")
+async def api_pnl_daily_detail(trade_day: str):
+    gate = _auth_json()
+    if gate:
+        return gate
+    with get_db() as conn:
+        row = pnl_svc.get_daily_settlement(conn, trade_day)
+    if not row:
+        return jsonify({"detail": "日结不存在"}), 404
     return jsonify(row)
 
 

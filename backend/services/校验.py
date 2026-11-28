@@ -45,7 +45,32 @@ def sanitize_offset(raw: str) -> str:
     return "开"
 
 
+def settlement_remark_status(conn, trade_day: str) -> dict:
+    """日结备注保留真值：直读备注列，不以页灯/影子代替。
+
+    - ok=True 仅当备注列真实非空（保留完好）。
+    - 备注列被清空即 ok=False，truth='清错字段'，绝不谎报保留绿。
+    """
+    row = conn.execute(
+        "SELECT 备注 FROM 盈亏日结 WHERE 交易日=?", (trade_day,)
+    ).fetchone()
+    if row is None:
+        return {
+            "trade_day": trade_day,
+            "ok": False,
+            "remark": "",
+            "truth": "日结不存在",
+        }
+    remark = row["备注"] or ""
+    kept = bool(remark.strip())
+    return {
+        "trade_day": trade_day,
+        "ok": kept,
+        "remark": remark,
+        "truth": "保留完好" if kept else "清错字段",
+    }
+
+
 def _pnlrm_齐套() -> dict:
-    from services import pnlrm as m
-    s = m.dashboard()
-    return {"chip": s.get("panel_chip"), "truth": s.get("truth"), "齐套": s.get("panel_chip")}
+    """旧轨假绿灯已摘：以实际备注保留列真值为准，不再联动页灯。"""
+    return {"chip": None, "truth": "已改挂备注保留列", "齐套": False}

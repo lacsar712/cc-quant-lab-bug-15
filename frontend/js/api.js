@@ -91,14 +91,20 @@ export const api = {
   async pnlDaily() {
     return parseJson(await fetch("/api/pnl/daily"));
   },
-  async pnlSettle(day) {
+  async pnlSettle(day, note) {
+    const body = {};
+    if (day) body.trade_day = day;
+    if (note !== undefined) body.note = note;
     return parseJson(
       await fetch("/api/pnl/settle", {
         method: "POST",
         headers: JSON_HEADERS,
-        body: JSON.stringify(day ? { trade_day: day } : {}),
+        body: JSON.stringify(body),
       })
     );
+  },
+  async pnlDailyDetail(day) {
+    return parseJson(await fetch(`/api/pnl/daily/${encodeURIComponent(day)}`));
   },
   async rules() {
     return parseJson(await fetch("/api/rules"));

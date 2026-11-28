@@ -121,6 +121,7 @@ CREATE TABLE IF NOT EXISTS 盈亏日结 (
     手续费合计 REAL NOT NULL DEFAULT 0,
     净盈亏 REAL NOT NULL DEFAULT 0,
     收盘权益 REAL NOT NULL,
+    备注 TEXT NOT NULL DEFAULT '',
     生成时刻 TEXT NOT NULL DEFAULT (datetime('now'))
 );
 
@@ -139,6 +140,9 @@ def connect(db_path: str | None = None) -> sqlite3.Connection:
     conn = sqlite3.connect(path, check_same_thread=False)
     conn.row_factory = sqlite3.Row
     conn.execute("PRAGMA foreign_keys = ON")
+    # 确认与读日结并发：等待锁释放而不是互盖/报错
+    conn.execute("PRAGMA busy_timeout = 5000")
+    conn.execute("PRAGMA journal_mode = WAL")
     return conn
 
 
@@ -155,9 +159,19 @@ def get_db(db_path: str | None = None):
         conn.close()
 
 
+def _migrate(conn: sqlite3.Connection) -> None:
+    """为既有库补「日结备注保留列」，避免旧库缺列导致详情读空。"""
+    cols = {row[1] for row in conn.execute("PRAGMA table_info(盈亏日结)")}
+    if "备注" not in cols:
+        conn.execute(
+            "ALTER TABLE 盈亏日结 ADD COLUMN 备注 TEXT NOT NULL DEFAULT ''"
+        )
+
+
 def init_db(db_path: str | None = None) -> None:
     with get_db(db_path) as conn:
         conn.executescript(SCHEMA_SQL)
+        _migrate(conn)
 
 
 def row_to_dict(row: sqlite3.Row | None):

@@ -8,14 +8,25 @@ from app.db import rows_to_list
 
 def list_daily_pnl(conn, limit: int = 60) -> list[dict]:
     cur = conn.execute(
-        """SELECT id, 交易日, 实现盈亏, 浮动盈亏, 手续费合计, 净盈亏, 收盘权益, 生成时刻
+        """SELECT id, 交易日, 实现盈亏, 浮动盈亏, 手续费合计, 净盈亏, 收盘权益, 备注, 生成时刻
            FROM 盈亏日结 ORDER BY 交易日 DESC LIMIT ?""",
         (limit,),
     )
     return rows_to_list(cur)
 
 
-def generate_daily_settlement(conn, trade_day: str | None = None) -> dict:
+def get_daily_settlement(conn, trade_day: str) -> dict | None:
+    row = conn.execute(
+        """SELECT id, 交易日, 实现盈亏, 浮动盈亏, 手续费合计, 净盈亏, 收盘权益, 备注, 生成时刻
+           FROM 盈亏日结 WHERE 交易日=?""",
+        (trade_day,),
+    ).fetchone()
+    return {k: row[k] for k in row.keys()} if row else None
+
+
+def generate_daily_settlement(
+    conn, trade_day: str | None = None, note: str | None = None
+) -> dict:
     day = trade_day or date.today().isoformat()
     realized = conn.execute(
         """SELECT COALESCE(SUM(浮盈),0) s FROM 仿真仓位 WHERE 状态='已平'
@@ -38,16 +49,24 @@ def generate_daily_settlement(conn, trade_day: str | None = None) -> dict:
     close_eq = round(base + net, 2)
     exists = conn.execute("SELECT id FROM 盈亏日结 WHERE 交易日=?", (day,)).fetchone()
     if exists:
-        conn.execute(
-            """UPDATE 盈亏日结 SET 实现盈亏=?, 浮动盈亏=?, 手续费合计=?, 净盈亏=?, 收盘权益=?,
-               生成时刻=datetime('now') WHERE 交易日=?""",
-            (realized, floating, fees, net, close_eq, day),
-        )
+        if note is None:
+            # 确认动作未携带备注：保留列原样不动，绝不回刷清空
+            conn.execute(
+                """UPDATE 盈亏日结 SET 实现盈亏=?, 浮动盈亏=?, 手续费合计=?, 净盈亏=?, 收盘权益=?,
+                   生成时刻=datetime('now') WHERE 交易日=?""",
+                (realized, floating, fees, net, close_eq, day),
+            )
+        else:
+            conn.execute(
+                """UPDATE 盈亏日结 SET 实现盈亏=?, 浮动盈亏=?, 手续费合计=?, 净盈亏=?, 收盘权益=?,
+                   备注=?, 生成时刻=datetime('now') WHERE 交易日=?""",
+                (realized, floating, fees, net, close_eq, note, day),
+            )
     else:
         conn.execute(
-            """INSERT INTO 盈亏日结 (交易日, 实现盈亏, 浮动盈亏, 手续费合计, 净盈亏, 收盘权益)
-               VALUES (?,?,?,?,?,?)""",
-            (day, realized, floating, fees, net, close_eq),
+            """INSERT INTO 盈亏日结 (交易日, 实现盈亏, 浮动盈亏, 手续费合计, 净盈亏, 收盘权益, 备注)
+               VALUES (?,?,?,?,?,?,?)""",
+            (day, realized, floating, fees, net, close_eq, note or ""),
         )
     row = conn.execute("SELECT * FROM 盈亏日结 WHERE 交易日=?", (day,)).fetchone()
     return {k: row[k] for k in row.keys()}
